@@ -1,0 +1,106 @@
+# ============================================================
+# 智能家居系统课程设计 —— Git 忽略规则
+# 原则：源码、设计文档、报告、图表、测试数据（CSV/JSON）入库；
+#       本机环境、密钥、缓存、运行时数据库与编译产物不入库。
+# ============================================================
+
+# ---------- 操作系统 / 文件管理器 ----------
+.DS_Store
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ---------- 编辑器 / IDE ----------
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+*.code-workspace
+# 本地 AI / 助手工作目录（可能含本机路径和会话记录）
+.workbuddy/
+.claude/
+.codex/
+.dsh/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+downloads/
+eggs/
+.eggs/
+*.egg-info/
+.venv/
+venv/
+env/
+ENV/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# ---------- 运行时产物 ----------
+*.log
+logs/
+*.pid
+*.tmp
+*.bak
+# SQLite 运行时数据库；报告所需历史数据请导出为 CSV/JSON 后入库
+*.db
+*.sqlite
+*.sqlite3
+# 本机部署/连接配置（可能含 IP、用户名等）
+*.local.json
+.env
+.env.*
+!.env.example
+# 密钥 / 证书
+*.pem
+*.key
+*.p12
+# 原始抓包（如确需保留，请整理成 .txt/.hex/.md 摘要后入库）
+*.pcap
+*.pcapng
+*.raw
+
+# ---------- Office / WPS 临时文件 ----------
+~$*
+*.~lock.*
+
+# ---------- 节点固件工程（如后续新增 STM32/CC2530 工程） ----------
+# 仅忽略编译输出和本机界面状态，保留源码、工程文件与烧录文件
+firmware/**/Objects/
+firmware/**/Listings/
+firmware/**/RTE/
+firmware/**/DebugConfig/
+firmware/**/*.o
+firmware/**/*.d
+firmware/**/*.crf
+firmware/**/*.lst
+firmware/**/*.map
+firmware/**/*.dep
+*.uvguix.*
+*.uvoptx
+*.uvprojx.bak
+
+# ---------- 前端依赖（如后续引入） ----------
+node_modules/
+
+# ---------- 不要忽略的交付物（提醒用，取消注释可按需启用） ----------
+# !.md/
+# !docs/
+# !report/
+# !*.md
+# !*.csv
+# !*.json
+# !*.png
