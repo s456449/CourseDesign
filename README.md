@@ -95,6 +95,7 @@ CourseDesign/
 
 - **PC（当前实测）**：Windows 11 家庭中文版 x64（Build 26300，26H2），AMD Ryzen 9 7945HX，31.7 GB 内存，C 盘剩余约 97.7 GB、D 盘剩余约 151.1 GB；Git 2.56、VS Code 1.150、Windows OpenSSH、Office 2021、EdrawMax、Visio 2003、Proteus 7、MATLAB R2024a、Keil uVision5；Python 3.14（32 位在 PATH，另有 64 位 `py -3.14`）。
 - **主机（实验箱）**：Ubuntu 16.04.7 LTS aarch64，Python 3.7.4 + PyQt5，无 tkinter / pyserial；部署通过 SSH/SCP。
+- **PC ↔ 实验箱**：用**网线（RJ45 以太网）**连接，SSH/SCP/HTTP 走网络；**不用 USB**，设备管理器识别不到 RK3399 属正常（USB-A 是主机口，Type-C 是刷机/OTG 口，不能当网卡/串口；详见设计文档 4.7）。
 - **已有外部硬件**：USB ST-Link（仅备用，当前路线不需要）。
 - **方案阶段未安装任何软件、未修改实验箱配置**；具体软件清单和环境差异见设计文档。
 
