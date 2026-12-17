@@ -81,6 +81,14 @@ def decode_hint(sid, data):
         if sid in (0x000A, 0x000B, 0x000F) and len(data) >= 2:
             return "raw=%d" % int.from_bytes(data[:2], "big")
         if sid == 0x00A2 and data:
+            # 12.17 实测：节点状态为 2B（如 00 02 / 00 34），低字节为两位 BCD；
+            # 控制帧 VLEN=1，值 0x12 显示 "12"、0x34 显示 "34"。
+            if len(data) >= 2:
+                v = data[-1]
+                hi, lo = (v >> 4) & 0x0F, v & 0x0F
+                if hi <= 9 and lo <= 9:
+                    return "seg_raw=%s -> display '%d%d' (BCD)" % (hx(data), hi, lo)
+                return "seg_raw=%s (not BCD)" % hx(data)
             return "seg=0x%02X" % data[0]
         if sid == 0x00A1 and data:
             return "buzzer=%d" % data[0]
