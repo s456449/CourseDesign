@@ -19,11 +19,14 @@
 - 0x0106（LoRa s05Human）：2026-12-17 现场实测确认
   b0-1 = 光照原始值（大端，遮挡约 380、环境约 1600、手电筒约 3800），
   b2 = 人体/PIR 状态（0/1）。
+- 0x0002/0x0004（ZigBee）2026-12-17 实测：手册标度与实际固件不一致。
+  0002 的原始值更像 ×100（1700→17.00℃、4000→40.00%RH）；
+  0004 数据不是 IEEE float，而是 4 字节整数（raw/256 得到 2~94，疑似 cm，待标尺标定）。
+  本工具同时打印原始值，换算仅作现场参考。
 """
 
 import argparse
 import socket
-import struct
 import sys
 import time
 
@@ -67,11 +70,12 @@ def decode_hint(sid, data):
         if sid == 0x0001 and len(data) >= 2:
             return "light=%d" % int.from_bytes(data[:2], "big")
         if sid == 0x0002 and len(data) >= 4:
-            t = int.from_bytes(data[0:2], "big") / 10.0
-            h = int.from_bytes(data[2:4], "big") / 10.0
-            return "temp=%.1fC hum=%.1f%%" % (t, h)
+            t = int.from_bytes(data[0:2], "big")
+            h = int.from_bytes(data[2:4], "big")
+            return "T_raw=%d H_raw=%d (T/100=%.2fC H/100=%.2f%%)" % (t, h, t / 100.0, h / 100.0)
         if sid == 0x0004 and len(data) >= 4:
-            return "distance=%.2f" % struct.unpack(">f", data[:4])[0]
+            raw = int.from_bytes(data[:4], "big")
+            return "raw=0x%08X (%d); /256=%.2f (疑似cm,待标定)" % (raw, raw, raw / 256.0)
         if sid in (0x0003, 0x0005, 0x0006, 0x0007, 0x0008, 0x0009, 0x000E) and data:
             return "%s=%d" % (SENSOR_NAMES.get(sid, "bool"), data[0])
         if sid in (0x000A, 0x000B, 0x000F) and len(data) >= 2:
