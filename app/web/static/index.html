@@ -60,11 +60,16 @@
           <h2>语音控制</h2>
           <span id="voiceState" class="chip">空闲</span>
         </div>
+        <div class="voice-source" role="radiogroup" aria-label="语音输入源">
+          <label><input type="radio" name="voiceSource" value="browser" checked> 本机浏览器麦克风</label>
+          <label><input type="radio" name="voiceSource" value="box"> 实验箱语音模块</label>
+        </div>
         <div class="voice-body">
-          <button id="voiceBtn" class="btn btn-primary btn-voice" data-needs-conn>开始语音识别</button>
+          <button id="voiceBtn" class="btn btn-primary btn-voice">开始语音识别</button>
           <div class="voice-copy">
             <div id="voiceResult" class="voice-result">等待语音指令…</div>
-            <div id="voiceHint" class="hint">支持“风扇开 / 风扇关 / 灯打开 / 灯关闭 / 红灯亮 / 绿灯亮 / 蓝灯亮 / 黄灯亮”等</div>
+            <div id="voiceHint" class="hint">支持“风扇开 / 风扇关 / 灯打开 / 灯关闭 / 红灯亮 / 绿灯亮 / 蓝灯亮 / 黄灯亮 / 开报警 / 关报警”。浏览器麦克风需通过 HTTPS 打开页面并允许麦克风权限。</div>
+            <div id="voiceSourceHint" class="hint"></div>
           </div>
         </div>
       </div>
@@ -154,8 +159,9 @@
           <div class="btn-row">
             <button class="btn btn-primary" id="rgbOn" data-needs-conn>开灯</button>
             <button class="btn" id="rgbOff" data-needs-conn>关灯</button>
+            <button class="btn" id="autoToggle" data-needs-conn>自动照明/开</button>
           </div>
-          <p class="hint">状态回读 A5A8；手动/语音操作后自动照明暂停 5 分钟。</p>
+          <p class="hint">状态回读 A5A8；手动开灯会关闭自动照明，手动关灯后重新允许自动照明；自动模式识别到有人立即开灯。</p>
         </div>
 
         <div class="card control-card">
@@ -173,7 +179,7 @@
             <button class="btn btn-primary" id="buzzerOn" data-needs-conn>响铃</button>
             <button class="btn" id="buzzerOff" data-needs-conn>停止</button>
           </div>
-          <p class="hint" id="buzzerNote">状态回读 0x00/0x40；报警状态下请优先使用“消音”。</p>
+          <p class="hint" id="buzzerNote">打开后按 0.5 秒响、0.5 秒停循环；状态回读 0x00/0x40。报警时请优先使用“消音”。</p>
         </div>
 
         <div class="card control-card">
@@ -209,9 +215,7 @@
               <div class="form-row">
                 <label>开灯阈值（ADC）<input type="number" id="thOn" min="0" max="65535" step="1"></label>
                 <label>关灯阈值（ADC）<input type="number" id="thOff" min="0" max="65535" step="1"></label>
-                <label>连续确认次数<input type="number" id="thConfirm" min="1" max="20" step="1"></label>
-                <label>无人关灯延时（秒）<input type="number" id="thOffDelay" min="0" max="3600" step="1"></label>
-                <label>手动暂停（秒）<input type="number" id="thPause" min="0" max="3600" step="1"></label>
+                <label>自动照明时长（秒，人离开后延时关灯）<input type="number" id="thAutoDuration" min="0" max="3600" step="1"></label>
                 <label>回家灯光颜色<input type="color" id="thColor" class="color-input"></label>
               </div>
             </div>

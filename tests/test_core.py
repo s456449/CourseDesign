@@ -6,6 +6,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 
 from app.config import load_devices, load_settings
@@ -105,67 +106,56 @@ class RuleEngineTests(unittest.TestCase):
             settings[section].update(values)
         return RuleEngine(settings, now=1000)
 
-    def test_auto_light_confirmation_and_brightness_off(self):
+    def test_auto_light_immediate_on_and_brightness_off(self):
         engine = self.make_engine()
-        self.assertEqual(light(engine, 1000, 380, 1), [])
-        self.assertEqual(light(engine, 1001, 380, 1), [])
-        commands = light(engine, 1002, 380, 1)
+        # 新规则：有人且光照低于开灯阈值立即开灯，不再连续确认。
+        commands = light(engine, 1000, 380, 1)
         self.assertEqual(len(commands), 1)
         self.assertEqual(commands[0]["target"], "rgb_light")
         self.assertEqual(commands[0]["action"], "on")
         self.assertEqual(commands[0]["value"], [255, 204, 128])
         self.assertTrue(engine.light_on)
-        commands = light(engine, 1003, 1100, 1)
+        commands = light(engine, 1001, 1100, 1)
         self.assertEqual(commands[0]["action"], "off")
         self.assertFalse(engine.light_on)
 
-    def test_auto_light_confirm_resets_on_brightness(self):
+    def test_auto_light_off_duration(self):
+        engine = self.make_engine(auto_lighting={"auto_light_duration": 6})
+        commands = light(engine, 1000, 380, 1)
+        self.assertEqual(commands[0]["action"], "on")
+        # 人离开后按 auto_light_duration 延时关灯。
+        self.assertEqual(light(engine, 1003, 380, 0), [])
+        self.assertEqual(light(engine, 1005, 380, 0), [])
+        commands = light(engine, 1006, 380, 0)
+        self.assertEqual(commands[0]["action"], "off")
+        self.assertFalse(engine.light_on)
+
+    def test_auto_lighting_switch_and_disabled_master(self):
         engine = self.make_engine()
-        light(engine, 1000, 380, 1)
-        light(engine, 1001, 380, 1)
-        light(engine, 1002, 900, 1)
-        self.assertEqual(engine.light_confirm, 0)
-        self.assertEqual(light(engine, 1003, 380, 1), [])
-        self.assertEqual(light(engine, 1004, 380, 1), [])
+        # 关闭主开关后，即使显式打开自动照明也不生效。
+        engine.apply_settings({"auto_lighting": {"enabled": False}}, now=1000)
+        self.assertFalse(engine.set_auto_lighting(True, now=1001))
+        self.assertEqual(light(engine, 1002, 380, 1), [])
+        # 重新启用主开关，再按按钮即可恢复。
+        engine.apply_settings({"auto_lighting": {"enabled": True}}, now=1003)
+        self.assertTrue(engine.set_auto_lighting(True, now=1004))
         commands = light(engine, 1005, 380, 1)
         self.assertEqual(commands[0]["action"], "on")
-
-    def test_auto_light_off_delay(self):
-        engine = self.make_engine(auto_lighting={"off_delay_seconds": 6})
-        # 先用 3 次采样开灯
-        light(engine, 1000, 380, 1)
-        light(engine, 1001, 380, 1)
-        commands = light(engine, 1002, 380, 1)
-        self.assertEqual(commands[0]["action"], "on")
-        # 人离开后，数据持续刷新，5 秒延时到才关灯
-        self.assertEqual(light(engine, 1003, 380, 0), [])
-        self.assertEqual(light(engine, 1007, 380, 0), [])
-        commands = light(engine, 1008, 380, 0)
-        self.assertEqual(commands[0]["action"], "off")
-        self.assertFalse(engine.light_on)
-
-    def test_manual_pause_blocks_auto_lighting(self):
-        engine = self.make_engine(
-            auto_lighting={"manual_pause_seconds": 300})
-        engine.note_manual_light(1000)
-        self.assertEqual(light(engine, 1005, 380, 1), [])
-        self.assertEqual(light(engine, 1006, 380, 1), [])
+        # 显式关闭后，即使有人且光照低也不再自动开灯。
+        engine.set_auto_lighting(False, now=1006)
+        engine.light_on = False
         self.assertEqual(light(engine, 1007, 380, 1), [])
-        self.assertFalse(engine.light_on)
-        self.assertEqual(light(engine, 1301, 380, 1), [])
-        self.assertEqual(light(engine, 1302, 380, 1), [])
-        commands = light(engine, 1303, 380, 1)
-        self.assertEqual(commands[0]["action"], "on")
 
     def test_stale_data_does_not_switch(self):
         engine = self.make_engine()
         light(engine, 1000, 380, 1)
-        light(engine, 1001, 380, 1)
         self.assertEqual(engine.tick(now=1032), [])  # 超过 stale_seconds
-        self.assertEqual(engine.light_confirm, 0)
-        self.assertEqual(light(engine, 1032, 380, 1), [])
-        self.assertEqual(light(engine, 1033, 380, 1), [])
-        commands = light(engine, 1034, 380, 1)
+        self.assertEqual(engine.light_on, True)  # 过期数据不能误关灯
+        self.assertEqual(engine.tick(now=1060), [])
+        # 新数据到达后，开灯逻辑仍可工作（此处手动关灯后重新满足条件）。
+        engine.light_on = False
+        engine.set_auto_lighting(True, now=1061)
+        commands = light(engine, 1062, 380, 1)
         self.assertEqual(commands[0]["action"], "on")
 
     def test_alarm_debounce_hysteresis_and_fan_linkage(self):
@@ -286,6 +276,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_alarm_end_to_end_and_acknowledge(self):
         controller, client, now = self.make_controller()
+        controller._buzzer_half_period = 5.0
         frame = protocol.make_sensor_frame(0x02, 0x000A, 1, 0x02,
                                            bytes(bytearray([0x05, 0xDC])))
         for i in range(3):
@@ -310,8 +301,78 @@ class ControllerTests(unittest.TestCase):
             controller.apply_thresholds({"auto_lighting": {
                 "light_on_threshold": 500, "light_off_threshold": 400}})
         thresholds = controller.apply_thresholds({"auto_lighting": {
-            "light_on_threshold": 500, "light_off_threshold": 600}})
+            "light_on_threshold": 500, "light_off_threshold": 600,
+            "auto_light_duration": 30}})
         self.assertEqual(thresholds["auto_lighting"]["light_on_threshold"], 500)
+        self.assertEqual(thresholds["auto_lighting"]["auto_light_duration"], 30)
+        with self.assertRaises(ValueError):
+            controller.apply_thresholds({"auto_lighting": {
+                "auto_light_duration": -1}})
+
+    def test_auto_lighting_manual_button_rules(self):
+        controller, client, now = self.make_controller()
+        controller.set_actuator("rgb_light", "on", now=now[0])
+        self.assertFalse(controller.engine.auto_lighting)
+        self.assertTrue(controller.set_auto_lighting(True, now=now[0]))
+        self.assertTrue(controller.engine.auto_lighting)
+        controller.set_actuator("rgb_light", "off", now=now[0])
+        self.assertTrue(controller.engine.auto_lighting)
+        controller.set_actuator("rgb_light", "set", value=[0, 0, 255],
+                                now=now[0])
+        self.assertFalse(controller.engine.auto_lighting)
+        controller.set_actuator("rgb_light", "off", now=now[0])
+        self.assertTrue(controller.engine.auto_lighting)
+        self.assertFalse(controller.set_auto_lighting(False, now=now[0]))
+        self.assertFalse(controller.engine.auto_lighting)
+        # 重新打开自动照明，有人且光照低时立即下发开灯。
+        self.assertTrue(controller.set_auto_lighting(True, now=now[0]))
+        frame = protocol.make_sensor_frame(
+            0x04, 0x0106, 1, 0x21, bytes.fromhex("01 7C 01"))
+        self.feed(controller, frame)
+        rgb_controls = [s for s in client.sent if s[0] == "control"
+                        and s[2] == 0x00A5]
+        self.assertEqual(rgb_controls[-1][4], bytes([255, 204, 128]))
+        self.assertTrue(controller.engine.light_on)
+
+    def test_buzzer_pattern_toggle_and_feedback(self):
+        controller, client, now = self.make_controller()
+        controller._buzzer_half_period = 0.02
+        controller.set_actuator("buzzer", "on", now=now[0])
+        self.assertTrue(controller.state.latest_actuator("buzzer")["on"])
+        time.sleep(0.14)
+        values = [s[4] for s in client.sent
+                  if s[0] == "control" and s[2] == 0x00A1]
+        self.assertIn(b"\x01", values)
+        self.assertIn(b"\x00", values)
+        # 物理 off 相位的反馈不能覆盖逻辑上的“响铃模式”。
+        feedback = protocol.make_sensor_frame(
+            0x01, 0x00A1, 1, 0x02, bytes(bytearray([0])))
+        self.feed(controller, feedback)
+        self.assertTrue(controller.state.latest_actuator("buzzer")["on"])
+        controller.set_actuator("buzzer", "off", now=now[0])
+        time.sleep(0.06)
+        count = len([s for s in client.sent
+                     if s[0] == "control" and s[2] == 0x00A1])
+        time.sleep(0.10)
+        self.assertEqual(
+            len([s for s in client.sent
+                 if s[0] == "control" and s[2] == 0x00A1]), count)
+        self.assertFalse(controller.state.latest_actuator("buzzer")["on"])
+
+    def test_voice_text_mapping_and_auto_light(self):
+        controller, client, now = self.make_controller()
+        result = controller.handle_voice_text("把风扇打开", now=now[0])
+        self.assertEqual(result["code"], 3)
+        self.assertEqual(client.sent[-1][2], 0x00A6)
+        self.assertEqual(client.sent[-1][4], b"\x01")
+        result = controller.handle_voice_text("红灯亮", now=now[0])
+        self.assertEqual(result["code"], 9)
+        self.assertEqual(client.sent[-1][4], bytes([255, 0, 0]))
+        self.assertFalse(controller.engine.auto_lighting)
+        result = controller.handle_voice_text("关灯", now=now[0])
+        self.assertEqual(result["code"], 8)
+        self.assertTrue(controller.engine.auto_lighting)
+        self.assertIsNone(controller.handle_voice_text("随便说说", now=now[0]))
 
 
 class DatabaseTests(unittest.TestCase):

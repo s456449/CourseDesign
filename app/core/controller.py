@@ -3,6 +3,7 @@
 
 import collections
 import copy
+import re
 import threading
 import time
 
@@ -49,6 +50,14 @@ class AppController(object):
         self._voice_stop_sent = False
         self._voice_codes = collections.deque(maxlen=20)
 
+        # 蜂鸣器 0.5s 响 / 0.5s 停循环：逻辑状态由 _buzzer_desired 表示，
+        # 物理引脚由后台线程按 _buzzer_half_period 翻转。
+        self._buzzer_desired = False
+        self._buzzer_phase_on = False
+        self._buzzer_stop = None
+        self._buzzer_thread = None
+        self._buzzer_half_period = 0.5
+
         if client is None:
             iot = self.settings.get("iot", {})
             self._client = IotClient(
@@ -78,6 +87,14 @@ class AppController(object):
 
     def stop(self, timeout=2.0):
         self._running = False
+        with self._lock:
+            self._buzzer_desired = False
+            if self._buzzer_stop is not None:
+                self._buzzer_stop.set()
+            try:
+                self._send_buzzer_level(False)
+            except Exception:
+                pass
         if self._tick_thread is not None and self._tick_thread is not threading.current_thread():
             self._tick_thread.join(timeout)
         self._tick_thread = None
@@ -224,12 +241,22 @@ class AppController(object):
             self.state.update_actuator_state(
                 role, display=decoded.get("display"),
                 value=decoded.get("seg_value"), confirmed=True, now=now)
-        elif role in ("fan", "buzzer"):
+        elif role == "fan":
             self.state.update_actuator_state(
                 role, on=bool(decoded.get("on")), value=decoded.get("buzzer_raw",
                                                                     decoded.get("fan_raw")),
                 confirmed=True, now=now)
             self.engine.sync_actuator(role, on=bool(decoded.get("on")), now=now)
+        elif role == "buzzer":
+            physical_on = bool(decoded.get("on"))
+            # 循环鸣响时，模块每 0.5s 上报的 on/off 是物理相位，不能覆盖
+            # 用户看到的“响铃模式”逻辑状态；只有非循环时以反馈为准。
+            logical_on = True if self._buzzer_desired else physical_on
+            self.state.update_actuator_state(
+                role, on=logical_on, value=decoded.get("buzzer_raw"),
+                confirmed=True, now=now)
+            if not self._buzzer_desired:
+                self.engine.sync_actuator(role, on=physical_on, now=now)
         self._emit("actuator", {"role": role, "state": {
             "on": decoded.get("on"),
             "rgb": decoded.get("rgb"),
@@ -348,20 +375,73 @@ class AppController(object):
             0x0C: [255, 255, 0],
         }
         if code == 0x07:
-            self.engine.note_manual_light(now)
+            self.engine.set_auto_lighting(False, now=now)
             return [{"target": "rgb_light", "action": "on",
                      "value": list(self.engine.home_color), "source": "voice",
                      "reason": "语音：灯打开"}]
         if code == 0x08:
-            self.engine.note_manual_light(now)
+            self.engine.set_auto_lighting(True, now=now)
             return [{"target": "rgb_light", "action": "off", "value": None,
                      "source": "voice", "reason": "语音：灯关闭"}]
         if code in colors:
-            self.engine.note_manual_light(now)
+            self.engine.set_auto_lighting(False, now=now)
             return [{"target": "rgb_light", "action": "set",
                      "value": colors[code], "source": "voice",
                      "reason": "语音：%s" % protocol.VOICE_RESULT_NAMES.get(code, "")}]
         return []
+
+    @staticmethod
+    def _voice_code_from_text(text):
+        """把浏览器识别出的中文短句映射为实验箱语音模块的结果码。"""
+        clean = re.sub(r"[\s，。,.!！?？、；;：:\"'“”‘’]", "", str(text or ""))
+        if not clean:
+            return None
+        if "风扇" in clean:
+            if any(word in clean for word in ("关", "停", "停止")):
+                return 0x04
+            if any(word in clean for word in ("开", "启动")):
+                return 0x03
+            return None
+        if "报警" in clean:
+            if any(word in clean for word in ("关", "停", "停止", "取消")):
+                return 0x06
+            if any(word in clean for word in ("开", "启动")):
+                return 0x05
+            return None
+        if "灯" in clean:
+            for word, code in (("红", 0x09), ("绿", 0x0A), ("蓝", 0x0B), ("黄", 0x0C)):
+                if word in clean:
+                    return code
+            if any(word in clean for word in ("关", "灭")):
+                return 0x08
+            if any(word in clean for word in ("开", "亮")):
+                return 0x07
+            return None
+        return None
+
+    def handle_voice_text(self, text, now=None):
+        """处理浏览器 Web Speech API 的识别文本，复用硬件语音的指令映射。"""
+        with self._lock:
+            now = self.clock() if now is None else now
+            code = self._voice_code_from_text(text)
+            if code is None:
+                message = "未识别语音指令：%s" % (str(text or "").strip()[:40] or "空")
+                self.state.set_voice(active=False, message=message,
+                                     finished=True, now=now)
+                self._emit("voice", {"state": "error", "message": message,
+                                     "source": "browser"})
+                return None
+            name = protocol.VOICE_RESULT_NAMES.get(code, "未知指令(0x%02X)" % code)
+            self._voice_codes.append({"code": code, "name": name, "ts": now})
+            self.state.set_voice(active=False, message="识别结果：%s" % name,
+                                 code=code, name=name, finished=True, now=now)
+            self._emit("voice", {"state": "result", "code": code, "name": name,
+                                 "message": "识别结果：%s" % name,
+                                 "source": "browser"})
+            commands = self._voice_actions(code, now)
+            if commands:
+                self._dispatch(commands, now, source="voice")
+            return {"code": code, "name": name}
 
     def _check_voice_timeout(self, now):
         if not self._voice_active or self._voice_started_ts is None:
@@ -421,6 +501,9 @@ class AppController(object):
             if target not in self.devices.get("actuators", {}):
                 self._emit("error", {"message": "未知执行器命令: %s" % target})
                 continue
+            if target == "buzzer" and cmd.get("action") in ("on", "off"):
+                self._handle_buzzer_command(cmd, now, source)
+                continue
             dev = self.devices["actuators"][target]
             try:
                 value = self._command_bytes(target, cmd["action"], cmd.get("value"))
@@ -458,16 +541,101 @@ class AppController(object):
                 "reason": cmd.get("reason", ""),
             })
 
+    def _send_buzzer_level(self, on):
+        dev = self._actuator_dev("buzzer")
+        self._client.send_control(
+            int(dev["protocol"]), int(dev["actuator_id"], 16),
+            int(dev.get("index", 1)), bytes(bytearray([1 if on else 0])))
+
+    def _buzzer_pattern_loop(self, stop_event):
+        """后台线程：以 0.5s 为半周期交替发送 00A1 的 1/0。
+
+        注意：这里只在第一次响铃和最终停止时更新逻辑状态；中间相位
+        不逐次写状态/事件，避免网页与事件日志被 0.5s 的翻转刷屏。
+        """
+        while not stop_event.wait(self._buzzer_half_period):
+            with self._lock:
+                if not self._buzzer_desired:
+                    return
+                next_on = not self._buzzer_phase_on
+                try:
+                    self._send_buzzer_level(next_on)
+                except (NotConnected, ValueError, OSError) as exc:
+                    self._buzzer_desired = False
+                    self._buzzer_phase_on = False
+                    self._emit("error", {"message": "蜂鸣器循环失败: %s" % exc})
+                    return
+                self._buzzer_phase_on = next_on
+
+    def _handle_buzzer_command(self, cmd, now, source):
+        action = cmd.get("action")
+        cmd_source = cmd.get("source", source)
+        if action == "on":
+            if not self._buzzer_desired:
+                try:
+                    self._send_buzzer_level(True)
+                except (NotConnected, ValueError, OSError) as exc:
+                    self._emit("error", {"message": "控制 buzzer 失败: %s" % exc})
+                    return
+                self._buzzer_desired = True
+                self._buzzer_phase_on = True
+                self._buzzer_stop = threading.Event()
+                self._buzzer_thread = threading.Thread(
+                    target=self._buzzer_pattern_loop,
+                    args=(self._buzzer_stop,), name="buzzer-pattern")
+                self._buzzer_thread.daemon = True
+                self._buzzer_thread.start()
+            self.state.update_actuator_command("buzzer", on=True,
+                                               source=cmd_source, now=now)
+            self.engine.sync_actuator("buzzer", on=True, now=now)
+            self._emit("command", {
+                "target": "buzzer", "action": "on", "value": [1],
+                "source": cmd_source, "reason": cmd.get("reason", ""),
+                "pattern": "0.5s on / 0.5s off",
+            })
+            return
+        if action == "off":
+            self._buzzer_desired = False
+            if self._buzzer_stop is not None:
+                self._buzzer_stop.set()
+            try:
+                self._send_buzzer_level(False)
+            except (NotConnected, ValueError, OSError) as exc:
+                self._emit("error", {"message": "控制 buzzer 失败: %s" % exc})
+            self.state.update_actuator_command("buzzer", on=False,
+                                               source=cmd_source, now=now)
+            self.engine.sync_actuator("buzzer", on=False, now=now)
+            self._emit("command", {
+                "target": "buzzer", "action": "off", "value": [0],
+                "source": cmd_source, "reason": cmd.get("reason", ""),
+            })
+
     def set_actuator(self, role, action, value=None, now=None, source="manual"):
         with self._lock:
             now = self.clock() if now is None else now
             self._actuator_dev(role)
             if role == "rgb_light" and action in ("on", "off", "set"):
-                self.engine.note_manual_light(now)
+                turning_on = action == "on"
+                if action == "set":
+                    try:
+                        turning_on = bool(any(int(x) for x in value))
+                    except (TypeError, ValueError):
+                        turning_on = True
+                # 手动开灯 → 自动照明关；仅手动关灯后重新允许自动照明。
+                self.engine.set_auto_lighting(not turning_on, now=now)
             cmd = {"target": role, "action": action, "value": value,
                    "source": source, "reason": "手动/接口控制"}
             self._dispatch([cmd], now, source=source)
             return self.state.latest_actuator(role)
+
+    def set_auto_lighting(self, enabled, now=None):
+        with self._lock:
+            now = self.clock() if now is None else now
+            value = self.engine.set_auto_lighting(bool(enabled), now=now)
+            commands = self.engine.tick(now=now)
+            self._dispatch(commands, now, source="auto")
+            self._emit("auto_lighting", {"enabled": value})
+            return value
 
     def set_scene(self, scene, now=None):
         with self._lock:
@@ -540,15 +708,9 @@ class AppController(object):
             if "light_off_threshold" in auto:
                 item["light_off_threshold"] = self._as_number(
                     auto["light_off_threshold"], "关灯阈值", 0, 65535)
-            if "confirm_samples" in auto:
-                n = int(self._as_number(auto["confirm_samples"], "确认次数", 1, 20))
-                item["confirm_samples"] = n
-            if "off_delay_seconds" in auto:
-                item["off_delay_seconds"] = self._as_number(
-                    auto["off_delay_seconds"], "无人关灯延时", 0, 3600)
-            if "manual_pause_seconds" in auto:
-                item["manual_pause_seconds"] = self._as_number(
-                    auto["manual_pause_seconds"], "手动暂停自动照明", 0, 3600)
+            if "auto_light_duration" in auto:
+                item["auto_light_duration"] = self._as_number(
+                    auto["auto_light_duration"], "自动照明时长", 0, 3600)
             if "home_color" in auto:
                 color = auto["home_color"]
                 if not (isinstance(color, (list, tuple)) and len(color) == 3):

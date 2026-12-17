@@ -8,6 +8,11 @@
   var toastTimer = null;
   var historyCache = {};
   var currentScene = "";
+  var voiceSource = "browser";
+  var recognition = null;
+  var browserListening = false;
+  var browserVoiceTimer = null;
+  var browserVoiceMessage = "";
 
   var SCENE_NAMES = { home: "回家模式", away: "离家模式", manual: "手动模式" };
   var TARGET_NAMES = {
@@ -276,19 +281,25 @@
     currentScene = e.scene || "";
     setText("sceneState", SCENE_NAMES[e.scene] || "—");
     var autoText;
-    if (e.scene === "manual") {
-      autoText = "已暂停（手动模式）";
+    if (!e.auto_feature_enabled) {
+      autoText = "主开关已禁用";
     } else if (e.auto_lighting) {
       autoText = "已开启";
-    } else if (e.manual_paused) {
-      autoText = "暂停中（手动操作）";
+    } else if (e.scene === "manual") {
+      autoText = "已关闭（手动模式）";
     } else {
       autoText = "已关闭";
     }
-    if (e.manual_paused && e.scene === "home" && e.auto_lighting) {
-      autoText = "暂停中（手动操作）";
-    }
     setText("autoLightState", autoText);
+    var autoBtn = $("autoToggle");
+    if (autoBtn) {
+      autoBtn.textContent = e.auto_lighting ? "自动照明/开" : "自动照明/关";
+      autoBtn.classList.toggle("btn-primary", !!e.auto_lighting);
+      autoBtn.disabled = !e.auto_feature_enabled || !(s.connection && s.connection.connected);
+      autoBtn.title = e.auto_feature_enabled
+        ? "点击切换自动照明；手动开灯会自动切到“关”，手动关灯会自动切回“开”"
+        : "需先在阈值设置中启用自动照明";
+    }
 
     var alarm = e.alarm || {};
     var active = !!alarm.active;
@@ -329,16 +340,194 @@
 
   function renderVoice(s) {
     var v = s.voice || {};
-    var active = !!v.active;
-    setChip("voiceState", active ? "聆听中" : "空闲", active ? "ok" : "muted");
     var btn = $("voiceBtn");
+    var serverActive = !!v.active;
+    if (voiceSource === "browser") {
+      var browserActive = browserListening;
+      setChip("voiceState", browserActive ? "聆听中" : "空闲", browserActive ? "ok" : "muted");
+      if (btn) {
+        btn.textContent = browserActive ? "停止语音识别" : "开始语音识别";
+        btn.classList.toggle("recording", browserActive);
+        btn.disabled = false;
+      }
+      var browserText;
+      if (browserActive) {
+        browserText = "正在聆听，请说出指令…";
+      } else if (browserVoiceMessage) {
+        browserText = browserVoiceMessage;
+      } else {
+        browserText = v.message || "等待语音指令…";
+      }
+      setText("voiceResult", browserText);
+      return;
+    }
+    setChip("voiceState", serverActive ? "聆听中" : "空闲", serverActive ? "ok" : "muted");
     if (btn) {
-      btn.textContent = active ? "停止语音识别" : "开始语音识别";
-      btn.classList.toggle("recording", active);
+      btn.textContent = serverActive ? "停止语音识别" : "开始语音识别";
+      btn.classList.toggle("recording", serverActive);
+      btn.disabled = !(s.connection && s.connection.connected);
     }
     var text = v.message || "等待语音指令…";
-    if (active && v.message) { text = v.message; }
+    if (serverActive && v.message) { text = v.message; }
     setText("voiceResult", text);
+  }
+
+  function speechRecognitionCtor() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function updateVoiceHint() {
+    var el = $("voiceSourceHint");
+    if (!el) { return; }
+    if (voiceSource === "browser") {
+      if (!window.isSecureContext) {
+        el.textContent = "当前页面不是安全上下文：请改用 https://<实验箱IP>:8443/ 打开并允许麦克风；也可切回“实验箱语音模块”。";
+      } else if (!speechRecognitionCtor()) {
+        el.textContent = "当前浏览器不支持 Web Speech API（建议 Chrome/Edge）；请切换为“实验箱语音模块”。";
+      } else {
+        el.textContent = "本机浏览器模式：使用当前电脑/手机的麦克风识别，结果通过同一 Web 服务下发；需要 HTTPS 与麦克风权限。";
+      }
+    } else {
+      el.textContent = "实验箱模式：使用实验箱本地麦克风；点击后占用 8899 串口路由，每轮识别后自动切回无线。";
+    }
+  }
+
+  function startBrowserVoice() {
+    var Ctor = speechRecognitionCtor();
+    if (!Ctor) {
+      showToast("当前浏览器不支持 Web Speech API，请切换为实验箱语音模块", "error");
+      return;
+    }
+    if (!window.isSecureContext) {
+      showToast("浏览器语音需要 HTTPS 页面，请改用 https://<实验箱IP>:8443/ 后重试", "error");
+      return;
+    }
+    if (browserListening) { return; }
+    try {
+      recognition = new Ctor();
+    } catch (err) {
+      showToast("无法创建浏览器语音识别：" + (err.message || err), "error");
+      return;
+    }
+    var gotResult = false;
+    recognition.lang = "zh-CN";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = function () {
+      browserListening = true;
+      browserVoiceMessage = "";
+      setChip("voiceState", "聆听中", "ok");
+      setText("voiceResult", "正在聆听，请说出指令…");
+      var btn = $("voiceBtn");
+      if (btn) {
+        btn.textContent = "停止语音识别";
+        btn.classList.add("recording");
+      }
+    };
+
+    recognition.onresult = function (ev) {
+      var text = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal && ev.results[i][0]) {
+          text += ev.results[i][0].transcript || "";
+        }
+      }
+      if (!text) { return; }
+      gotResult = true;
+      browserListening = false;
+      window.clearTimeout(browserVoiceTimer);
+      browserVoiceMessage = "识别到：“" + text + "”，正在下发…";
+      setChip("voiceState", "识别中", "ok");
+      setText("voiceResult", browserVoiceMessage);
+      try { recognition.stop(); } catch (err) { /* 忽略 */ }
+      api("/api/voice/text", { method: "POST", body: { text: text } }).then(function (res) {
+        browserVoiceMessage = "";
+        if (res && res.matched) {
+          showToast("语音识别：" + res.name + "（" + text + "）", "ok");
+        } else {
+          showToast("未识别：" + text, "error");
+        }
+        return refreshStatus();
+      }).catch(function (err) {
+        browserVoiceMessage = err.message || "语音指令下发失败";
+        setText("voiceResult", browserVoiceMessage);
+        showToast(browserVoiceMessage, "error");
+        refreshStatus().catch(function () {});
+      });
+    };
+
+    recognition.onerror = function (ev) {
+      browserListening = false;
+      window.clearTimeout(browserVoiceTimer);
+      var message = "语音识别失败：" + ((ev && ev.error) || "未知错误");
+      if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) {
+        message = "麦克风权限被拒绝（请允许麦克风，或切换为实验箱语音模块）";
+      } else if (ev && ev.error === "no-speech") {
+        message = "未检测到语音，请重试";
+      } else if (ev && ev.error === "network") {
+        message = "浏览器语音服务网络不可用，请重试或切换为实验箱语音模块";
+      }
+      browserVoiceMessage = message;
+      setChip("voiceState", "空闲", "muted");
+      var btn = $("voiceBtn");
+      if (btn) { btn.textContent = "开始语音识别"; btn.classList.remove("recording"); }
+      renderVoice(status || {});
+      showToast(message, "error");
+    };
+
+    recognition.onend = function () {
+      browserListening = false;
+      window.clearTimeout(browserVoiceTimer);
+      if (!browserVoiceMessage && !gotResult) {
+        browserVoiceMessage = "未识别到语音，请重试";
+      }
+      var btn = $("voiceBtn");
+      if (btn) { btn.textContent = "开始语音识别"; btn.classList.remove("recording"); }
+      renderVoice(status || {});
+    };
+
+    browserVoiceMessage = "";
+    try {
+      recognition.start();
+    } catch (err) {
+      browserListening = false;
+      showToast("无法启动浏览器语音：" + (err.message || err), "error");
+      return;
+    }
+    browserVoiceTimer = window.setTimeout(function () {
+      if (browserListening) {
+        browserListening = false;
+        browserVoiceMessage = "45 秒内未识别到语音，已停止，请重试";
+        setText("voiceResult", browserVoiceMessage);
+        setChip("voiceState", "空闲", "muted");
+        try { recognition.abort(); } catch (err) { /* 忽略 */ }
+        renderVoice(status || {});
+        showToast("浏览器语音超时", "error");
+      }
+    }, 45000);
+  }
+
+  function stopBrowserVoice(silent) {
+    window.clearTimeout(browserVoiceTimer);
+    browserListening = false;
+    if (recognition) {
+      try { recognition.abort(); } catch (err) { /* 忽略 */ }
+      recognition = null;
+    }
+    if (!silent) {
+      browserVoiceMessage = "已停止语音识别";
+      setText("voiceResult", browserVoiceMessage);
+      setChip("voiceState", "空闲", "muted");
+      var btn = $("voiceBtn");
+      if (btn) {
+        btn.textContent = "开始语音识别";
+        btn.classList.remove("recording");
+      }
+      showToast("已停止语音识别", "ok");
+    }
+    renderVoice(status || {});
   }
 
   function render(s) {
@@ -393,9 +582,41 @@
     }
 
     $("voiceBtn").addEventListener("click", function () {
+      if (voiceSource === "browser") {
+        if (browserListening) {
+          stopBrowserVoice(false);
+        } else {
+          startBrowserVoice();
+        }
+        return;
+      }
       var active = status && status.voice && status.voice.active;
       var path = active ? "/api/voice/stop" : "/api/voice/start";
       postAction(path, {}, active ? "已停止语音识别" : "语音识别已开启，请说出指令");
+    });
+
+    var sourceRadios = document.querySelectorAll('input[name="voiceSource"]');
+    for (var r = 0; r < sourceRadios.length; r++) {
+      sourceRadios[r].addEventListener("change", function (ev) {
+        var next = ev.target.value;
+        if (next === voiceSource) { return; }
+        if (voiceSource === "browser") {
+          browserVoiceMessage = "";
+          stopBrowserVoice(true);
+        } else if (status && status.voice && status.voice.active) {
+          api("/api/voice/stop", { method: "POST", body: {} }).catch(function () {});
+        }
+        voiceSource = next;
+        browserVoiceMessage = "";
+        updateVoiceHint();
+        if (status) { renderVoice(status); }
+      });
+    }
+
+    $("autoToggle").addEventListener("click", function () {
+      var enabled = !(status && status.engine && status.engine.auto_lighting);
+      postAction("/api/auto_lighting", { enabled: enabled },
+        enabled ? "自动照明已开启" : "自动照明已关闭");
     });
 
     $("rgbOn").addEventListener("click", function () {
@@ -504,9 +725,7 @@
     $("thAutoEnabled").checked = !!a.enabled;
     $("thOn").value = a.light_on_threshold !== undefined ? a.light_on_threshold : "";
     $("thOff").value = a.light_off_threshold !== undefined ? a.light_off_threshold : "";
-    $("thConfirm").value = a.confirm_samples !== undefined ? a.confirm_samples : "";
-    $("thOffDelay").value = a.off_delay_seconds !== undefined ? a.off_delay_seconds : "";
-    $("thPause").value = a.manual_pause_seconds !== undefined ? a.manual_pause_seconds : "";
+    $("thAutoDuration").value = a.auto_light_duration !== undefined ? a.auto_light_duration : "";
     $("thColor").value = rgbToHex(a.home_color || [255, 204, 128]);
     $("thSmoke").value = al.smoke_threshold !== undefined ? al.smoke_threshold : "";
     $("thHyst").value = al.clear_hysteresis !== undefined ? al.clear_hysteresis : "";
@@ -518,7 +737,7 @@
   }
 
   function clearInvalid() {
-    var fields = ["thOn", "thOff", "thConfirm", "thOffDelay", "thPause", "thSmoke", "thHyst", "thDebounce", "thStale"];
+    var fields = ["thOn", "thOff", "thAutoDuration", "thSmoke", "thHyst", "thDebounce", "thStale"];
     for (var i = 0; i < fields.length; i++) {
       var el = $(fields[i]);
       if (el) { el.classList.remove("invalid"); }
@@ -566,9 +785,7 @@
         enabled: $("thAutoEnabled").checked,
         light_on_threshold: on,
         light_off_threshold: off,
-        confirm_samples: numberField("thConfirm", "确认次数", 1, 20, true),
-        off_delay_seconds: numberField("thOffDelay", "无人关灯延时", 0, 3600, false),
-        manual_pause_seconds: numberField("thPause", "手动暂停", 0, 3600, false),
+        auto_light_duration: numberField("thAutoDuration", "自动照明时长", 0, 3600, true),
         home_color: hexToRgb($("thColor").value)
       };
       var smoke = numberField("thSmoke", "烟雾阈值", 0, 65535, true);
@@ -872,6 +1089,15 @@
   }
 
   function init() {
+    var browserRadio = document.querySelector('input[name="voiceSource"][value="browser"]');
+    var boxRadio = document.querySelector('input[name="voiceSource"][value="box"]');
+    if (!window.isSecureContext || !speechRecognitionCtor()) {
+      voiceSource = "box";
+      if (boxRadio) { boxRadio.checked = true; }
+    } else {
+      voiceSource = (browserRadio && browserRadio.checked) ? "browser" : "box";
+    }
+    updateVoiceHint();
     bindActions();
     bindThresholds();
     window.addEventListener("resize", debounce(function () {

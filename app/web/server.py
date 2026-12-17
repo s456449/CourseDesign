@@ -4,6 +4,7 @@
 import json
 import mimetypes
 import os
+import ssl
 import time
 import urllib.parse
 
@@ -193,6 +194,25 @@ class SmartHomeHandler(BaseHTTPRequestHandler):
             result = controller.stop_voice()
             self._send_json(200, {"ok": True, "voice": result})
             return
+        if path == "/api/voice/text":
+            text = body.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("需要非空的 text 字段")
+            result = controller.handle_voice_text(text.strip())
+            if result is None:
+                self._send_json(200, {"ok": True, "matched": False,
+                                      "text": text.strip()})
+            else:
+                self._send_json(200, {"ok": True, "matched": True,
+                                      "code": result["code"],
+                                      "name": result["name"]})
+            return
+        if path == "/api/auto_lighting":
+            if "enabled" not in body:
+                raise ValueError("需要 enabled 字段")
+            enabled = controller.set_auto_lighting(bool(body.get("enabled")))
+            self._send_json(200, {"ok": True, "enabled": enabled})
+            return
         if path == "/api/thresholds":
             thresholds = controller.apply_thresholds(body)
             persisted = dict(thresholds)
@@ -256,15 +276,22 @@ class SmartHomeHTTPServer(ThreadingHTTPServer):
 
 
 def create_server(controller, db, host="0.0.0.0", port=8080,
-                  static_dir=None, verbose=False):
+                  static_dir=None, verbose=False, ssl_certfile=None,
+                  ssl_keyfile=None):
     if static_dir is None:
         static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-    return SmartHomeHTTPServer((host, int(port)), SmartHomeHandler,
-                               controller, db, static_dir, verbose=verbose)
+    server = SmartHomeHTTPServer((host, int(port)), SmartHomeHandler,
+                                 controller, db, static_dir, verbose=verbose)
+    if ssl_certfile and ssl_keyfile:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certfile=ssl_certfile, keyfile=ssl_keyfile)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    return server
 
 
 def serve(controller, db, host="0.0.0.0", port=8080, static_dir=None,
-          verbose=False):
+          verbose=False, ssl_certfile=None, ssl_keyfile=None):
     server = create_server(controller, db, host=host, port=port,
-                           static_dir=static_dir, verbose=verbose)
+                           static_dir=static_dir, verbose=verbose,
+                           ssl_certfile=ssl_certfile, ssl_keyfile=ssl_keyfile)
     return server

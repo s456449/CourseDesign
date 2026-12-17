@@ -71,6 +71,8 @@ logs/
 *.pem
 *.key
 *.p12
+# 本地生成的自签 HTTPS 证书目录（仅实验箱生成，不入库）
+config/certs/
 # 原始抓包（如确需保留，请整理成 .txt/.hex/.md 摘要后入库）
 *.pcap
 *.pcapng

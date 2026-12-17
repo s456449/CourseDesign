@@ -33,6 +33,11 @@ def build_parser():
                         help="模拟器 HTTP 控制口（仅本机），默认 8898；0 表示关闭")
     parser.add_argument("--host", default=None, help="Web 监听地址，默认取 settings.json")
     parser.add_argument("--port", type=int, default=None, help="Web 端口，默认 8080")
+    parser.add_argument("--https-port", type=int, default=None,
+                        help="HTTPS 端口，默认取 settings.json 的 8443；0 表示关闭")
+    parser.add_argument("--ssl-cert", default=None, help="HTTPS 证书路径")
+    parser.add_argument("--ssl-key", default=None, help="HTTPS 私钥路径")
+    parser.add_argument("--no-https", action="store_true", help="只启动 HTTP")
     parser.add_argument("--db", default=None, help="SQLite 路径，默认 data/smart_home.db")
     parser.add_argument("--verbose", action="store_true", help="打印 HTTP 访问日志")
     return parser
@@ -130,12 +135,49 @@ def main(argv=None):
                  controller.settings.get("iot", {}).get("host"),
                  controller.settings.get("iot", {}).get("port"), db_path)
 
+    https_server = None
+    https_thread = None
+    if not args.no_https:
+        https_port = (args.https_port if args.https_port is not None
+                      else int(web.get("https_port", 0) or 0))
+        cert = args.ssl_cert or web.get("ssl_certfile") or ""
+        key = args.ssl_key or web.get("ssl_keyfile") or ""
+        if cert and not os.path.isabs(cert):
+            cert = os.path.join(base_dir, cert)
+        if key and not os.path.isabs(key):
+            key = os.path.join(base_dir, key)
+        if https_port and https_port != port and cert and key \
+                and os.path.isfile(cert) and os.path.isfile(key):
+            try:
+                https_server = create_server(
+                    controller, db, host=host, port=https_port,
+                    verbose=args.verbose, ssl_certfile=cert, ssl_keyfile=key)
+                https_thread = threading.Thread(
+                    target=https_server.serve_forever,
+                    kwargs={"poll_interval": 0.2}, name="https-server")
+                https_thread.daemon = True
+                https_thread.start()
+                logging.info(
+                    "HTTPS 控制台: https://127.0.0.1:%s/ （自签证书，首次需浏览器信任）",
+                    https_port)
+            except Exception as exc:
+                logging.warning("HTTPS 启动失败（继续使用 HTTP）: %s", exc)
+                https_server = None
+        elif https_port and https_port != port:
+            logging.info("未找到 HTTPS 证书/私钥，跳过 HTTPS；浏览器语音不可用，可回退实验箱语音模块")
+
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         logging.info("收到 Ctrl+C，正在退出…")
     finally:
         stop_event.set()
+        if https_server is not None:
+            try:
+                https_server.shutdown()
+                https_server.server_close()
+            except Exception:
+                pass
         try:
             server.server_close()
         except Exception:

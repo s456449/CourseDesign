@@ -31,9 +31,7 @@ class RuleEngine(object):
         self.stale_seconds = 30
         self.light_on_threshold = 800
         self.light_off_threshold = 1000
-        self.confirm_samples = 3
-        self.off_delay_seconds = 60
-        self.manual_pause_seconds = 300
+        self.auto_light_duration = 60
         self.home_color = [255, 204, 128]
         self.smoke_threshold = 1000
         self.clear_hysteresis = 100
@@ -45,8 +43,6 @@ class RuleEngine(object):
         self._light_ts = None
         self._human_ts = None
         self._last_human_seen = None
-        self.light_confirm = 0
-        self.manual_pause_until = 0.0
         self.light_on = False
 
         self._smoke_raw = None
@@ -77,12 +73,13 @@ class RuleEngine(object):
         for key, target, cast in (
             ("light_on_threshold", "light_on_threshold", float),
             ("light_off_threshold", "light_off_threshold", float),
-            ("confirm_samples", "confirm_samples", int),
-            ("off_delay_seconds", "off_delay_seconds", float),
-            ("manual_pause_seconds", "manual_pause_seconds", float),
+            ("auto_light_duration", "auto_light_duration", float),
         ):
             if key in auto:
                 setattr(self, target, cast(auto[key]))
+        # 兼容旧版 SQLite 中保存的 off_delay_seconds 字段
+        if "auto_light_duration" not in auto and "off_delay_seconds" in auto:
+            self.auto_light_duration = float(auto["off_delay_seconds"])
         if "home_color" in auto:
             color = auto["home_color"]
             if isinstance(color, (list, tuple)) and len(color) == 3:
@@ -96,14 +93,12 @@ class RuleEngine(object):
         # 约束：阈值/采样数必须合法
         if self.light_off_threshold < self.light_on_threshold:
             self.light_off_threshold = self.light_on_threshold
-        if self.confirm_samples < 1:
-            self.confirm_samples = 1
+        if self.auto_light_duration < 0:
+            self.auto_light_duration = 0
         if self.debounce_samples < 1:
             self.debounce_samples = 1
         if self.clear_hysteresis < 0:
             self.clear_hysteresis = 0
-        if self.auto_feature_enabled and self.scene == "home" and self.manual_pause_until <= now:
-            self.auto_lighting = True
         if not self.auto_feature_enabled:
             self.auto_lighting = False
         return self.thresholds()
@@ -114,9 +109,7 @@ class RuleEngine(object):
                 "enabled": self.auto_feature_enabled,
                 "light_on_threshold": self.light_on_threshold,
                 "light_off_threshold": self.light_off_threshold,
-                "confirm_samples": self.confirm_samples,
-                "off_delay_seconds": self.off_delay_seconds,
-                "manual_pause_seconds": self.manual_pause_seconds,
+                "auto_light_duration": self.auto_light_duration,
                 "home_color": list(self.home_color),
             },
             "alarm": {
@@ -169,28 +162,18 @@ class RuleEngine(object):
     def _evaluate_auto(self, now):
         commands = []
         if not self._data_fresh(now):
-            self.light_confirm = 0
             return commands
-        if self.scene != "home" or not self.auto_lighting:
-            self.light_confirm = 0
-            return commands
-        if now < self.manual_pause_until:
-            self.light_confirm = 0
+        if not self.auto_lighting:
             return commands
 
         if not self.light_on:
             if self._human == 1 and self._light_raw < self.light_on_threshold:
-                self.light_confirm += 1
-                if self.light_confirm >= self.confirm_samples:
-                    self.light_on = True
-                    self.light_confirm = 0
-                    self._last_human_seen = now
-                    commands.append(_cmd(
-                        "rgb_light", "on", "auto",
-                        "有人且光照低于开灯阈值（连续 %d 次）" % self.confirm_samples,
-                        value=list(self.home_color)))
-            else:
-                self.light_confirm = 0
+                self.light_on = True
+                self._last_human_seen = now
+                commands.append(_cmd(
+                    "rgb_light", "on", "auto",
+                    "有人且光照低于开灯阈值（立即开灯）",
+                    value=list(self.home_color)))
             return commands
 
         # 灯已开
@@ -198,7 +181,6 @@ class RuleEngine(object):
             self._last_human_seen = now
         if self._light_raw > self.light_off_threshold:
             self.light_on = False
-            self.light_confirm = 0
             self._last_human_seen = None
             commands.append(_cmd(
                 "rgb_light", "off", "auto",
@@ -207,21 +189,13 @@ class RuleEngine(object):
         if self._human == 0:
             if self._last_human_seen is None:
                 self._last_human_seen = now
-            if (now - self._last_human_seen) >= self.off_delay_seconds:
+            if (now - self._last_human_seen) >= self.auto_light_duration:
                 self.light_on = False
-                self.light_confirm = 0
                 self._last_human_seen = None
                 commands.append(_cmd(
                     "rgb_light", "off", "auto",
-                    "无人持续 %d 秒" % int(self.off_delay_seconds)))
+                    "无人持续 %d 秒" % int(self.auto_light_duration)))
         return commands
-
-    def note_manual_light(self, now=None):
-        """手动/语音/网页改变灯光后，暂停自动照明一段时间。"""
-        now = time.time() if now is None else now
-        self.manual_pause_until = now + self.manual_pause_seconds
-        self.light_confirm = 0
-        self._last_human_seen = now
 
     # ------------------------------------------------------------------
     # 烟雾/可燃气体报警
@@ -326,8 +300,6 @@ class RuleEngine(object):
             raise ValueError("scene must be one of %s" % (self.SCENES,))
         commands = []
         self.scene = scene
-        self.manual_pause_until = 0.0
-        self.light_confirm = 0
         if scene == "home":
             self.auto_lighting = bool(self.auto_feature_enabled)
             self.light_on = True
@@ -366,12 +338,10 @@ class RuleEngine(object):
         return commands
 
     def set_auto_lighting(self, enabled, now=None):
-        """显式开启/暂停自动照明（只影响 home 场景）。"""
+        """显式开启/关闭自动照明；开关状态由网页按钮或场景维护。"""
         now = time.time() if now is None else now
-        self.auto_lighting = bool(enabled) and self.auto_feature_enabled and self.scene == "home"
-        self.light_confirm = 0
+        self.auto_lighting = bool(enabled) and self.auto_feature_enabled
         if self.auto_lighting:
-            self.manual_pause_until = 0.0
             self._last_human_seen = now
         return self.auto_lighting
 
@@ -394,8 +364,7 @@ class RuleEngine(object):
         return {
             "scene": self.scene,
             "auto_lighting": bool(self.auto_lighting),
-            "manual_pause_until": self.manual_pause_until,
-            "manual_paused": now < self.manual_pause_until,
+            "auto_feature_enabled": bool(self.auto_feature_enabled),
             "light_on": bool(self.light_on),
             "light_raw": self._light_raw,
             "human": self._human,

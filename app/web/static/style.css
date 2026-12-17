@@ -220,6 +220,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .scene-foot strong { color: var(--ink); }
 
 .voice-body { display: flex; flex-direction: column; gap: 10px; }
+.voice-source { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; color: #3f4d62; font-size: 12px; font-weight: 600; }
+.voice-source label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.voice-source input { width: 15px; height: 15px; accent-color: var(--brand); }
 .btn-voice { width: 100%; min-height: 44px; }
 .btn-voice.recording { color: #fff; background: #0f9f95; border-color: #0f9f95; animation: glow 1.4s infinite; }
 @keyframes glow {
