@@ -49,6 +49,7 @@ SENSOR_NAMES = {
     0x00A5: "调光灯",
     0x00A6: "风扇",
     0x00A7: "电机",
+    0xA5A8: "BLE RGB 灯状态",
 }
 
 PROTO_NAMES = {0x01: "ZigBee", 0x02: "WiFi", 0x03: "BLE", 0x04: "LoRa",
@@ -88,6 +89,9 @@ def decode_hint(sid, data):
                 return "light_raw=%d human=%d" % (
                     int.from_bytes(data[0:2], "big"), data[2])
             return "len=%d" % len(data)
+        if sid == 0xA5A8 and len(data) >= 3:
+            return "rgb=(%d,%d,%d) extra=%d" % (
+                data[0], data[1], data[2], data[3] if len(data) >= 4 else -1)
     except Exception:
         pass
     return ""
