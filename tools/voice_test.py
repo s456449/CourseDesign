@@ -101,6 +101,23 @@ def read_frames(sock, wait_seconds):
     return frames
 
 
+def raw_listen(sock, wait_seconds):
+    """原始字节监听：不要求数据必须是 AA 帧，便于发现非标准结果。"""
+    print("--- RAW 监听（直接打印所有串口字节）---", flush=True)
+    deadline = time.time() + wait_seconds
+    sock.settimeout(0.5)
+    while time.time() < deadline:
+        try:
+            d = sock.recv(4096)
+        except socket.timeout:
+            continue
+        if not d:
+            break
+        ts = time.strftime("%H:%M:%S")
+        asc = "".join(chr(c) if 32 <= c < 127 else "." for c in d)
+        print("%s RAW %s | %s" % (ts, hx(d), asc), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="8899 语音识别模块测试工具")
     ap.add_argument("--host", default="192.168.137.29", help="实验箱地址")
@@ -108,6 +125,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=30.0, help="打开后监听秒数（默认 30）")
     ap.add_argument("--lead", type=float, default=2.0, help="打开后到开始计时的等待秒数（默认 2）")
     ap.add_argument("--module", type=int, default=3, help="语音模块的串口切换号（默认 3；不要用指导书的 2）")
+    ap.add_argument("--raw", action="store_true", help="监听阶段直接打印原始字节（不解析帧）")
     ap.add_argument("--no-close", action="store_true", help="结束后不关闭语音、不切回无线（仅调试）")
     args = ap.parse_args()
 
@@ -133,7 +151,10 @@ def main():
         opened = True
         print("TX voice open %s" % hx(VOICE_OPEN), flush=True)
         time.sleep(args.lead)
-        read_frames(s, args.seconds)
+        if args.raw:
+            raw_listen(s, args.seconds)
+        else:
+            read_frames(s, args.seconds)
 
         # 4) 关闭语音并切回无线模块
         if not args.no_close:
