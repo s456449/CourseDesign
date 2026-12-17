@@ -5,7 +5,9 @@
 
 协议依据：《Android 实验指导书 V1.2》17.4 语音识别模块（PDF P323-P329）
 - 先向 iot 数据服务发送裸 Socket 包 4C 4B 01 04：串口 1、波特率 115200
-- 再发送串口切换帧 AA 07 01 01 01 02 B6：切换到模块 2（语音）
+- 再发送串口切换帧 AA 07 01 01 01 03 B7：切换到模块 3（本实验箱语音）
+  说明：指导书 17.4 写的是 switchModule(2)，但指导书 16.2 的模块表与
+  12.17 实测均表明模块 2 是指纹；本箱语音实际接在模块 3，故默认 --module 3。
 - 打开语音：AA 07 A0 00 01 01 53；关闭：AA 07 A0 00 01 00 52
 - 打开成功应答：AA 07 A0 00 02 01 54
 - 识别结果帧：AA 07 A0 00 03 <结果码> <校验>
@@ -13,7 +15,7 @@
   07 灯打开 / 08 灯关闭 / 09 红灯亮 / 0A 绿灯亮 / 0B 蓝灯亮 / 0C 黄灯亮
 
 用法（在 PC 上运行，默认实验箱 192.168.137.29）：
-  python3 voice_test.py --host 192.168.137.29 --seconds 30
+  python3 voice_test.py --host 192.168.137.29 --module 3 --seconds 30
 测试流程：打开语音 -> 监听/打印识别结果 -> 关闭语音 -> 切回无线模块 1。
 注意：语音期间无线数据会中断，结束后自动恢复；只发送语音开关命令，不控制其他执行器。
 """
@@ -24,7 +26,6 @@ import sys
 import time
 
 RAW_SWITCH_SERIAL = bytes([0x4C, 0x4B, 0x01, 0x04])  # 串口 1, 115200
-SWITCH_VOICE = bytes([0xAA, 0x07, 0x01, 0x01, 0x01, 0x02, 0xB6])
 SWITCH_WIRELESS = bytes([0xAA, 0x07, 0x01, 0x01, 0x01, 0x01, 0xB5])
 
 VOICE_FRAME_OPEN = bytes([0xAA, 0x07, 0xA0, 0x00, 0x01, 0x01])
@@ -33,6 +34,10 @@ VOICE_FRAME_CLOSE = bytes([0xAA, 0x07, 0xA0, 0x00, 0x01, 0x00])
 
 def add_checksum(body):
     return body + bytes([sum(body) & 0xFF])
+
+
+def switch_frame(module):
+    return add_checksum(bytes([0xAA, 0x07, 0x01, 0x01, 0x01, module & 0xFF]))
 
 
 VOICE_OPEN = add_checksum(VOICE_FRAME_OPEN)
@@ -102,6 +107,7 @@ def main():
     ap.add_argument("--port", type=int, default=8899)
     ap.add_argument("--seconds", type=float, default=30.0, help="打开后监听秒数（默认 30）")
     ap.add_argument("--lead", type=float, default=2.0, help="打开后到开始计时的等待秒数（默认 2）")
+    ap.add_argument("--module", type=int, default=3, help="语音模块的串口切换号（默认 3；不要用指导书的 2）")
     ap.add_argument("--no-close", action="store_true", help="结束后不关闭语音、不切回无线（仅调试）")
     args = ap.parse_args()
 
@@ -115,9 +121,10 @@ def main():
         time.sleep(0.8)
         read_frames(s, 0.3)
 
-        # 2) 切换到模块 2（语音）
-        s.sendall(SWITCH_VOICE)
-        print("TX switchModule(2) %s" % hx(SWITCH_VOICE), flush=True)
+        # 2) 切换到语音模块（本箱实测为模块 3；模块 2 是指纹）
+        sw = switch_frame(args.module)
+        s.sendall(sw)
+        print("TX switchModule(%d) %s" % (args.module, hx(sw)), flush=True)
         time.sleep(0.5)
         read_frames(s, 0.3)
 
