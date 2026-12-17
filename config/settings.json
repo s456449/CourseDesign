@@ -1,0 +1,41 @@
+{
+  "iot": {
+    "host": "127.0.0.1",
+    "port": 8899,
+    "reconnect_seconds": 2.0,
+    "switch_wait_seconds": 0.3
+  },
+  "web": {
+    "host": "0.0.0.0",
+    "port": 8080,
+    "token": ""
+  },
+  "runtime": {
+    "stale_seconds": 30,
+    "tick_seconds": 1.0,
+    "sample_interval_seconds": 2.0,
+    "retention_days": 30
+  },
+  "auto_lighting": {
+    "enabled": true,
+    "light_on_threshold": 800,
+    "light_off_threshold": 1000,
+    "confirm_samples": 3,
+    "off_delay_seconds": 60,
+    "manual_pause_seconds": 300,
+    "home_color": [255, 204, 128]
+  },
+  "alarm": {
+    "smoke_threshold": 1000,
+    "clear_hysteresis": 100,
+    "debounce_samples": 3,
+    "fan_linkage": true,
+    "note": "000A/烟雾 ADC 阈值暂定，待下午酒精湿巾实测后按数据调整"
+  },
+  "voice": {
+    "module": 3,
+    "timeout_seconds": 15,
+    "stop_on_result": true,
+    "note": "2026-12-17 实测：语音模块在串口切换 3；识别结果帧 AA 07 A0 01 03 <code>"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "sensors": {
+    "light_human": {
+      "protocol": 4,
+      "protocol_name": "LoRa",
+      "sensor_id": "0106",
+      "index": 1,
+      "description": "LORA-SLAV-1-2 s05Human：光照原始值(2B)+PIR人体(1B)",
+      "value_type": "0x21",
+      "unit": "ADC / bool",
+      "note": "2026-12-17 实测：遮挡约 380、环境约 1600、手电筒约 3800；未做 Lux 标定"
+    },
+    "temperature_humidity": {
+      "protocol": 1,
+      "protocol_name": "ZigBee",
+      "sensor_id": "0002",
+      "index": 1,
+      "description": "ZIGB-END-1-2 s02Sht30：温度/湿度原始值",
+      "value_type": "0xF0",
+      "unit": "0.01°C / 0.01%RH",
+      "note": "2026-12-17 实测：原始值 1700 显示 17.00°C、3900 显示 39.00%RH；固件按 /100 解析"
+    },
+    "ultrasonic": {
+      "protocol": 1,
+      "protocol_name": "ZigBee",
+      "sensor_id": "0004",
+      "index": 1,
+      "description": "ZIGB-END-1-4 s20Ultrasonic：超声波",
+      "value_type": "0x03",
+      "unit": "raw / cm(近似)",
+      "note": "实际不是 IEEE float，而是 4B 整数；raw/256 得 2~94，疑似 cm，未用标尺标定"
+    },
+    "smoke": {
+      "protocol": 2,
+      "protocol_name": "WiFi",
+      "sensor_id": "000A",
+      "index": 1,
+      "description": "WIFI-STA-1-2 s10Smog：烟雾/可燃气体 ADC（待标定）",
+      "value_type": "0x02",
+      "unit": "ADC",
+      "note": "清洁空气约 5~7；下午用酒精湿巾做无火源测试后确认阈值；A9A6 未知帧暂不参与规则"
+    }
+  },
+  "actuators": {
+    "rgb_light": {
+      "protocol": 3,
+      "protocol_name": "BLE",
+      "actuator_id": "00A5",
+      "index": 1,
+      "type": "rgb",
+      "state_protocol": 3,
+      "state_id": "A5A8",
+      "description": "BLE-PERI-1-2 s14Dlight RGB 灯",
+      "note": "控制帧 3B RGB；状态帧 A5A8 vt=0x31 4B(RGB+保留)"
+    },
+    "fan": {
+      "protocol": 2,
+      "protocol_name": "WiFi",
+      "actuator_id": "00A6",
+      "index": 1,
+      "type": "bool",
+      "description": "WIFI-STA-1-3 s21Fan 风扇",
+      "note": "控制 1B：01 开 / 00 关；未观察到可靠状态回读，状态为最后指令"
+    },
+    "buzzer": {
+      "protocol": 1,
+      "protocol_name": "ZigBee",
+      "actuator_id": "00A1",
+      "index": 1,
+      "type": "bool",
+      "state_protocol": 1,
+      "state_id": "00A1",
+      "description": "ZIGB-END-1-3 s12Buzzer 蜂鸣器",
+      "note": "控制 1B：01 响 / 00 停；状态回读 0x00/0x40"
+    },
+    "seven_segment": {
+      "protocol": 4,
+      "protocol_name": "LoRa",
+      "actuator_id": "00A2",
+      "index": 1,
+      "type": "bcd1",
+      "state_protocol": 4,
+      "state_id": "00A2",
+      "description": "LORA-SLAV-1-3 s13Seg 两位数码管",
+      "note": "控制 VLEN=1，1B BCD（0x12 显示 12）；状态帧 2B，高字节 00，低字节 BCD"
+    }
+  }
+}

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能家居系统 · 课程设计</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">智</div>
+      <div>
+        <h1>智能家居系统</h1>
+        <p>嵌入式课程设计 · 物联网综合实验箱</p>
+      </div>
+    </div>
+    <div class="conn-wrap">
+      <span id="connBadge" class="conn-badge offline"><span class="dot"></span><span id="connText">连接中…</span></span>
+      <span id="connDetail" class="conn-detail">—</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alarmBanner" class="alarm-banner hidden">
+      <div class="alarm-icon">!</div>
+      <div class="alarm-copy">
+        <strong>烟雾/可燃气体报警</strong>
+        <span id="alarmBannerText">检测到异常，请立即通风并检查气源</span>
+      </div>
+      <button class="btn btn-danger ack-btn" data-needs-conn>消音</button>
+    </div>
+
+    <section class="grid top-grid">
+      <div class="card scene-card">
+        <div class="card-head">
+          <h2>场景模式</h2>
+          <span id="sceneState" class="chip">—</span>
+        </div>
+        <div class="scene-actions">
+          <button class="btn scene-btn" data-scene="home" data-needs-conn>
+            <span class="scene-ico">⌂</span><span>回家</span>
+          </button>
+          <button class="btn scene-btn" data-scene="away" data-needs-conn>
+            <span class="scene-ico">⇥</span><span>离家</span>
+          </button>
+          <button class="btn scene-btn" data-scene="manual" data-needs-conn>
+            <span class="scene-ico">✋</span><span>手动</span>
+          </button>
+        </div>
+        <div class="scene-foot">
+          <span>自动照明</span>
+          <strong id="autoLightState">—</strong>
+        </div>
+        <p class="hint">回家：开灯并恢复自动照明；离家：关灯和风扇；手动：暂停自动照明，保留报警联动。</p>
+      </div>
+
+      <div class="card voice-card">
+        <div class="card-head">
+          <h2>语音控制</h2>
+          <span id="voiceState" class="chip">空闲</span>
+        </div>
+        <div class="voice-body">
+          <button id="voiceBtn" class="btn btn-primary btn-voice" data-needs-conn>开始语音识别</button>
+          <div class="voice-copy">
+            <div id="voiceResult" class="voice-result">等待语音指令…</div>
+            <div id="voiceHint" class="hint">支持“风扇开 / 风扇关 / 灯打开 / 灯关闭 / 红灯亮 / 绿灯亮 / 蓝灯亮 / 黄灯亮”等</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card alarm-card" id="alarmCard">
+        <div class="card-head">
+          <h2>安全报警</h2>
+          <span id="alarmState" class="chip">—</span>
+        </div>
+        <div class="alarm-metrics">
+          <div><span>烟雾 ADC</span><strong id="alarmSmokeValue">—</strong></div>
+          <div><span>当前阈值</span><strong id="alarmThreshold">—</strong></div>
+        </div>
+        <div class="alarm-actions">
+          <button class="btn btn-danger ack-btn" data-needs-conn>消音（保留报警状态）</button>
+        </div>
+        <p class="hint">条件解除后自动关闭蜂鸣器与风扇；传感器数据过期时冻结报警状态。</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>传感器</h2><span class="hint">数据每 2 秒刷新；灰色表示已过期</span></div>
+      <div class="grid sensor-grid">
+        <div class="card sensor-card" id="cardTemp">
+          <div class="sensor-top"><span class="sensor-label">室内温度</span><span class="status-dot" id="badgeTemp"></span></div>
+          <div class="sensor-value" id="tempValue">--</div>
+          <div class="sensor-unit">°C</div>
+          <div class="sensor-detail" id="tempDetail">ZigBee · 0x0002</div>
+          <div class="sensor-time" id="timeTemp">等待数据</div>
+        </div>
+        <div class="card sensor-card" id="cardHum">
+          <div class="sensor-top"><span class="sensor-label">相对湿度</span><span class="status-dot" id="badgeHum"></span></div>
+          <div class="sensor-value" id="humValue">--</div>
+          <div class="sensor-unit">%RH</div>
+          <div class="sensor-detail" id="humDetail">ZigBee · 0x0002</div>
+          <div class="sensor-time" id="timeHum">等待数据</div>
+        </div>
+        <div class="card sensor-card" id="cardLight">
+          <div class="sensor-top"><span class="sensor-label">环境光照</span><span class="status-dot" id="badgeLight"></span></div>
+          <div class="sensor-value" id="lightValue">--</div>
+          <div class="sensor-unit">ADC（未标定）</div>
+          <div class="sensor-detail" id="lightDetail">LoRa · 0x0106</div>
+          <div class="sensor-time" id="timeLight">等待数据</div>
+        </div>
+        <div class="card sensor-card" id="cardHuman">
+          <div class="sensor-top"><span class="sensor-label">人体活动</span><span class="status-dot" id="badgeHuman"></span></div>
+          <div class="sensor-value" id="humanValue">--</div>
+          <div class="sensor-unit" id="humanUnit">PIR</div>
+          <div class="sensor-detail" id="humanDetail">LoRa · 0x0106</div>
+          <div class="sensor-time" id="timeHuman">等待数据</div>
+        </div>
+        <div class="card sensor-card" id="cardSmoke">
+          <div class="sensor-top"><span class="sensor-label">烟雾 / 可燃气体</span><span class="status-dot" id="badgeSmoke"></span></div>
+          <div class="sensor-value" id="smokeValue">--</div>
+          <div class="sensor-unit">ADC（待标定）</div>
+          <div class="sensor-detail" id="smokeDetail">WiFi · 0x000A</div>
+          <div class="sensor-time" id="timeSmoke">等待数据</div>
+        </div>
+        <div class="card sensor-card" id="cardDistance">
+          <div class="sensor-top"><span class="sensor-label">超声波距离</span><span class="status-dot" id="badgeDistance"></span></div>
+          <div class="sensor-value" id="distanceValue">--</div>
+          <div class="sensor-unit">cm（近似）</div>
+          <div class="sensor-detail" id="distanceDetail">ZigBee · 0x0004</div>
+          <div class="sensor-time" id="timeDistance">等待数据</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>执行器</h2><span class="hint">控制帧通过 8899 下发；状态以回读帧为准</span></div>
+      <div class="grid control-grid">
+        <div class="card control-card">
+          <div class="card-head"><h2>RGB 氛围灯</h2><span id="rgbText" class="chip">—</span></div>
+          <div class="rgb-row">
+            <div id="rgbPreview" class="rgb-preview"></div>
+            <div class="rgb-controls">
+              <input id="rgbColor" type="color" value="#ffcc80" aria-label="选择颜色">
+              <div class="preset-row">
+                <button class="preset red" data-color="255,0,0" title="红色"></button>
+                <button class="preset green" data-color="0,255,0" title="绿色"></button>
+                <button class="preset blue" data-color="0,0,255" title="蓝色"></button>
+                <button class="preset yellow" data-color="255,255,0" title="黄色"></button>
+                <button class="preset warm" data-color="255,204,128" title="暖白"></button>
+              </div>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="rgbOn" data-needs-conn>开灯</button>
+            <button class="btn" id="rgbOff" data-needs-conn>关灯</button>
+          </div>
+          <p class="hint">状态回读 A5A8；手动/语音操作后自动照明暂停 5 分钟。</p>
+        </div>
+
+        <div class="card control-card">
+          <div class="card-head"><h2>风扇</h2><span id="fanState" class="chip">—</span></div>
+          <div class="control-actions">
+            <button class="btn btn-primary" id="fanOn" data-needs-conn>开启</button>
+            <button class="btn" id="fanOff" data-needs-conn>关闭</button>
+          </div>
+          <p class="hint" id="fanNote">未观察到可靠状态回读，显示为最后指令。</p>
+        </div>
+
+        <div class="card control-card">
+          <div class="card-head"><h2>蜂鸣器</h2><span id="buzzerState" class="chip">—</span></div>
+          <div class="control-actions">
+            <button class="btn btn-primary" id="buzzerOn" data-needs-conn>响铃</button>
+            <button class="btn" id="buzzerOff" data-needs-conn>停止</button>
+          </div>
+          <p class="hint" id="buzzerNote">状态回读 0x00/0x40；报警状态下请优先使用“消音”。</p>
+        </div>
+
+        <div class="card control-card">
+          <div class="card-head"><h2>两位数码管</h2><span id="segState" class="chip">—</span></div>
+          <div class="seg-row">
+            <input id="segValue" type="number" min="0" max="99" step="1" value="12" aria-label="数码管数值">
+            <button class="btn btn-primary" id="segSet" data-needs-conn>显示</button>
+          </div>
+          <p class="hint">输入 0～99；LoRa 00A2，1 字节 BCD 编码。</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>历史曲线（最近 30 分钟）</h2><span class="hint">数据来自 SQLite 采样</span></div>
+      <div class="grid chart-grid">
+        <div class="card chart-card"><div class="chart-head"><span>温度</span><span id="chartTempRange" class="chart-range"></span></div><canvas id="chartTemp"></canvas></div>
+        <div class="card chart-card"><div class="chart-head"><span>湿度</span><span id="chartHumRange" class="chart-range"></span></div><canvas id="chartHum"></canvas></div>
+        <div class="card chart-card"><div class="chart-head"><span>光照 ADC</span><span id="chartLightRange" class="chart-range"></span></div><canvas id="chartLight"></canvas></div>
+        <div class="card chart-card"><div class="chart-head"><span>烟雾 ADC</span><span id="chartSmokeRange" class="chart-range"></span></div><canvas id="chartSmoke"></canvas></div>
+        <div class="card chart-card"><div class="chart-head"><span>超声波距离 cm（近似）</span><span id="chartDistanceRange" class="chart-range"></span></div><canvas id="chartDistance"></canvas></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>阈值与设置</h2><span class="hint">保存后写入 SQLite，重启后恢复，不改动仓库 JSON</span></div>
+      <div class="grid bottom-grid">
+        <div class="card settings-card">
+          <form id="thresholdForm" novalidate>
+            <div class="form-group">
+              <h3>自动照明</h3>
+              <label class="check-row"><input type="checkbox" id="thAutoEnabled"> 启用自动照明</label>
+              <div class="form-row">
+                <label>开灯阈值（ADC）<input type="number" id="thOn" min="0" max="65535" step="1"></label>
+                <label>关灯阈值（ADC）<input type="number" id="thOff" min="0" max="65535" step="1"></label>
+                <label>连续确认次数<input type="number" id="thConfirm" min="1" max="20" step="1"></label>
+                <label>无人关灯延时（秒）<input type="number" id="thOffDelay" min="0" max="3600" step="1"></label>
+                <label>手动暂停（秒）<input type="number" id="thPause" min="0" max="3600" step="1"></label>
+                <label>回家灯光颜色<input type="color" id="thColor" class="color-input"></label>
+              </div>
+            </div>
+            <div class="form-group">
+              <h3>烟雾报警</h3>
+              <div class="form-row">
+                <label>报警阈值（ADC）<input type="number" id="thSmoke" min="0" max="65535" step="1"></label>
+                <label>解除回差（ADC）<input type="number" id="thHyst" min="0" max="65535" step="1"></label>
+                <label>防抖次数<input type="number" id="thDebounce" min="1" max="20" step="1"></label>
+                <label>数据过期（秒）<input type="number" id="thStale" min="1" max="600" step="1"></label>
+              </div>
+              <label class="check-row"><input type="checkbox" id="thFan"> 报警时联动开启风扇</label>
+            </div>
+            <div id="thError" class="form-error hidden"></div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary" id="thSave">保存阈值</button>
+              <button type="button" class="btn" id="thReload">重新载入当前值</button>
+            </div>
+            <p class="hint">阈值暂按现场实测 ADC/原始值设定；未标定物理量不作精确换算。</p>
+          </form>
+        </div>
+
+        <div class="card events-card">
+          <div class="card-head"><h2>事件日志</h2><span class="chip" id="eventCount">0</span></div>
+          <div id="eventList" class="event-list"><div class="empty">暂无事件</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="alarmModal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <div class="modal-icon">!</div>
+      <h2 id="modalTitle">烟雾/可燃气体报警</h2>
+      <p id="modalText">检测到异常，请立即开窗通风并检查气源。</p>
+      <p class="modal-value">烟雾 ADC：<strong id="modalValue">—</strong>　阈值：<strong id="modalThreshold">—</strong></p>
+      <div class="modal-actions">
+        <button class="btn btn-danger ack-btn" id="modalAck" data-needs-conn>消音</button>
+        <button class="btn" id="modalClose">我知道了</button>
+      </div>
+      <p class="hint">“消音”只关闭蜂鸣器，报警状态保留到浓度恢复正常并完成防抖确认。</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

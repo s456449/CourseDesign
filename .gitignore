@@ -59,6 +59,9 @@ logs/
 *.db
 *.sqlite
 *.sqlite3
+*.db-shm
+*.db-wal
+*.db-journal
 # 本机部署/连接配置（可能含 IP、用户名等）
 *.local.json
 .env
