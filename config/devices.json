@@ -35,10 +35,10 @@
       "protocol_name": "WiFi",
       "sensor_id": "000A",
       "index": 1,
-      "description": "WIFI-STA-1-2 s10Smog：烟雾/可燃气体 ADC（待标定）",
+      "description": "WIFI-STA-1-2 s10Smog：烟雾/可燃气体 ADC（酒精蒸气实测）",
       "value_type": "0x02",
       "unit": "ADC",
-      "note": "清洁空气约 5~7；下午用酒精湿巾做无火源测试后确认阈值；A9A6 未知帧暂不参与规则"
+      "note": "2026-12-17 75%酒精湿巾无火测试：基线4-6、峰值621、移除后约1分钟回落至7；A9A6 全程0，不参与规则；冷启动预热待实机确认"
     }
   },
   "actuators": {

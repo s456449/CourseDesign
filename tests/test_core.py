@@ -170,21 +170,24 @@ class RuleEngineTests(unittest.TestCase):
 
     def test_alarm_debounce_hysteresis_and_fan_linkage(self):
         engine = self.make_engine()
-        self.assertEqual(smoke(engine, 1000, 1500), [])
-        self.assertEqual(smoke(engine, 1001, 1500), [])
-        commands = smoke(engine, 1002, 1500)
+        high = engine.smoke_threshold + 100
+        mid = engine.smoke_threshold - engine.clear_hysteresis / 2
+        low = max(0, engine.smoke_threshold - engine.clear_hysteresis - 20)
+        self.assertEqual(smoke(engine, 1000, high), [])
+        self.assertEqual(smoke(engine, 1001, high), [])
+        commands = smoke(engine, 1002, high)
         self.assertTrue(engine.alarm_active)
         self.assertEqual([(c["target"], c["action"]) for c in commands],
                          [("buzzer", "on"), ("fan", "on")])
         # 落在阈值与回差之间：不确认解除，但计数清零
         for t in (1003, 1004, 1005):
-            commands = smoke(engine, t, 950)
+            commands = smoke(engine, t, mid)
         self.assertEqual(commands, [])
         self.assertTrue(engine.alarm_active)
         # 低于 threshold-hysteresis 且连续 3 次才解除
-        self.assertEqual(smoke(engine, 1006, 800), [])
-        self.assertEqual(smoke(engine, 1007, 800), [])
-        commands = smoke(engine, 1008, 800)
+        self.assertEqual(smoke(engine, 1006, low), [])
+        self.assertEqual(smoke(engine, 1007, low), [])
+        commands = smoke(engine, 1008, low)
         self.assertFalse(engine.alarm_active)
         self.assertEqual([(c["target"], c["action"]) for c in commands],
                          [("buzzer", "off"), ("fan", "off")])

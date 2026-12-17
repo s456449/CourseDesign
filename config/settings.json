@@ -26,11 +26,11 @@
     "home_color": [255, 204, 128]
   },
   "alarm": {
-    "smoke_threshold": 1000,
+    "smoke_threshold": 200,
     "clear_hysteresis": 100,
     "debounce_samples": 3,
     "fan_linkage": true,
-    "note": "000A/烟雾 ADC 阈值暂定，待下午酒精湿巾实测后按数据调整"
+    "note": "2026-12-17 75%酒精湿巾实测：000A 基线4-6、峰值621、恢复7；阈值设为200，回差100，去抖3次"
   },
   "voice": {
     "module": 3,
