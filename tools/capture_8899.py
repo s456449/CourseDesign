@@ -16,8 +16,9 @@
 - 只发送串口切换帧，不发送任何执行器控制命令。
 - 帧格式按《Android实验指导书V1.2》16.2 节：AA LEN TYPE SEQ ... CHECKSUM。
 - 未知传感器 ID/值类型按原始字节打印，不强行解码。
-- 0x0106 的值格式目前未知（3 字节）；脚本把前 2 字节当大端整数、第 3 字节单独打印，
-  仅供“遮光/人体”对比测试，不代表最终协议定义。
+- 0x0106（LoRa s05Human）：2026-12-17 现场实测确认
+  b0-1 = 光照原始值（大端，遮挡约 380、环境约 1600、手电筒约 3800），
+  b2 = 人体/PIR 状态（0/1）。
 """
 
 import argparse
@@ -84,7 +85,7 @@ def decode_hint(sid, data):
             return "unknown_A9A6=%d" % int.from_bytes(data[:2], "big")
         if sid == 0x0106:
             if len(data) >= 3:
-                return "b0-1=%d b2=%d (仅测试用假设)" % (
+                return "light_raw=%d human=%d" % (
                     int.from_bytes(data[0:2], "big"), data[2])
             return "len=%d" % len(data)
     except Exception:
